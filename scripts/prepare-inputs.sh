@@ -47,12 +47,14 @@ while IFS=$'\t' read -r upstream_key ruleset_id; do
   test -s "${target_file}"
 done < "${mapping_file}"
 
-test -s "${china_ip_dir}/china.txt"
-test -s "${china_ip_dir}/china6.txt"
-{
-  sed '/^[[:space:]]*$/d' "${china_ip_dir}/china.txt"
-  sed '/^[[:space:]]*$/d' "${china_ip_dir}/china6.txt"
-} > "${repo_root}/add/cn-ip.list"
+# Print each family as records even if the upstream omits its final newline.
+for input in "${china_ip_dir}/china.txt" "${china_ip_dir}/china6.txt"; do
+  awk '
+    { sub(/\r$/, "") }
+    NF { print; records++ }
+    END { if (!records) exit 1 }
+  ' "${input}" || { printf 'Missing or empty IP input: %s\n' "${input}" >&2; exit 1; }
+done > "${repo_root}/add/cn-ip.list"
 
 jq -Rn '
   [inputs | split("\t") as $fields | {
