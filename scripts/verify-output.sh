@@ -10,6 +10,8 @@ entries_file="${build_dir}/verification-entries.tsv"
 entries_json_file="${build_dir}/verification-entries.json"
 apple_clients="surge loon shadowrocket quantumultx"
 
+# A failed recheck must not leave the previous success available to the manifest.
+rm -f "${build_dir}/verification.json"
 mkdir -p "${build_dir}/decompiled"
 : > "${entries_file}"
 
@@ -74,23 +76,15 @@ while IFS= read -r ruleset; do
     else
       test "${actual_count}" -eq "${portable_count}"
     fi
-
-    if [ "${client}" = "quantumultx" ]; then
-      awk -F, '
-        !/^(host|host-suffix|host-keyword|ip-cidr|ip6-cidr),/ { exit 1 }
-        NF < 3 { exit 1 }
-      ' "${client_file}"
-    else
-      awk -F, '
-        !/^(DOMAIN|DOMAIN-SUFFIX|DOMAIN-KEYWORD|IP-CIDR|IP-CIDR6),/ { exit 1 }
-      ' "${client_file}"
-    fi
   done
 
   test "${portable_count}" -le "${canonical_count}"
   omitted_count=$((canonical_count - portable_count))
   printf '%s\t%s\t%s\t%s\n' "${ruleset}" "${canonical_count}" "${portable_count}" "${omitted_count}" >> "${entries_file}"
 done < <(jq -r '.[].id' "${rulesets_file}")
+
+# Validate actual rule values and labels before accepting the row counts.
+(cd "${repo_root}" && go run ./scripts/verify-content)
 
 jq -Rn '
   [inputs | split("\t") as $fields | {
