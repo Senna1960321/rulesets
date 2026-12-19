@@ -19,21 +19,11 @@ test -s "${rulesets_file}"
 test -s "${catalog_file}"
 
 expected_count="$(jq 'length' "${rulesets_file}")"
-jq -e --argjson expected "${expected_count}" '
-  .schema == 2 and
-  (.rulesets | length == $expected) and
-  (all(.rulesets[];
-    (.id | test("^[a-z0-9][a-z0-9-]{0,63}$")) and
-    (.upstream_key | type == "string" and length > 0) and
-    (.behavior == "domain" or .behavior == "ipcidr") and
-    (.group | type == "string" and length > 0) and
-    ((.clients | keys | sort) == ["clash", "loon", "quantumultx", "shadowrocket", "singbox", "surge"])
-  ))
-' "${catalog_file}" >/dev/null
-
-diff -u \
-  <(jq -r '.[].id' "${rulesets_file}" | LC_ALL=C sort) \
-  <(jq -r '.rulesets[].id' "${catalog_file}" | LC_ALL=C sort)
+if ! jq -e --slurpfile prepared "${rulesets_file}" --slurpfile sources "${build_dir}/sources.json" \
+    -f "${repo_root}/scripts/verify-catalog.jq" "${catalog_file}" >/dev/null; then
+  printf 'Catalog entries do not match prepared rule sets and client paths\n' >&2
+  exit 1
+fi
 
 while IFS= read -r relative_path; do
   case "${relative_path}" in
