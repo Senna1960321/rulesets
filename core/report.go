@@ -32,32 +32,30 @@ func extractUpstreamName(rawURL string) string {
 }
 
 func buildClientDownloads(repository, targetName string, clients ResolvedClientConfig) string {
-	type clientFile struct {
-		label   string
-		relPath string
-		enabled bool
-	}
-
-	files := []clientFile{
-		{label: "Clash", relPath: fmt.Sprintf("mihomo/%s.yaml", targetName), enabled: clients.Mihomo.Enable && clients.Mihomo.YAML},
-		{label: "sing&#8209;box", relPath: fmt.Sprintf("singbox/%s.srs", targetName), enabled: clients.Singbox.Enable && clients.Singbox.SRS},
-		{label: "Surge", relPath: fmt.Sprintf("surge/%s.list", targetName), enabled: clients.Surge.Enable},
-		{label: "Loon", relPath: fmt.Sprintf("loon/%s.list", targetName), enabled: clients.Loon.Enable},
-		{label: "Shadowrocket", relPath: fmt.Sprintf("shadowrocket/%s.list", targetName), enabled: clients.Shadowrocket.Enable},
-		{label: "Quantumult X", relPath: fmt.Sprintf("quantumultx/%s.list", targetName), enabled: clients.QuantumultX.Enable},
-	}
-
-	links := make([]string, 0, len(files))
-	for _, file := range files {
-		if !file.enabled {
-			continue
+	var links []string
+	add := func(label, dir, ext string, enabled, singleFile bool) {
+		if !enabled {
+			return
 		}
-		if _, err := os.Stat(path.Join("publish", file.relPath)); err != nil {
-			continue
+		link := func(title, name string) {
+			relPath := path.Join(dir, name+ext)
+			if _, err := os.Stat(path.Join("publish", relPath)); err != nil {
+				return
+			}
+			url := fmt.Sprintf("https://github.com/%s/raw/publish/%s", repository, relPath)
+			links = append(links, fmt.Sprintf("[%s](%s)", title, url))
 		}
-		url := fmt.Sprintf("https://github.com/%s/raw/publish/%s", repository, file.relPath)
-		links = append(links, fmt.Sprintf("[%s](%s)", file.label, url))
+		link(label, targetName)
+		if !singleFile {
+			link(label+" IP", targetName+"_ip")
+		}
 	}
+	add("Clash", "mihomo", ".yaml", clients.Mihomo.Enable && clients.Mihomo.YAML, clients.Mihomo.SingleFile)
+	add("sing&#8209;box", "singbox", ".srs", clients.Singbox.Enable && clients.Singbox.SRS, clients.Singbox.SingleFile)
+	add("Surge", "surge", ".list", clients.Surge.Enable, clients.Surge.SingleFile)
+	add("Loon", "loon", ".list", clients.Loon.Enable, clients.Loon.SingleFile)
+	add("Shadowrocket", "shadowrocket", ".list", clients.Shadowrocket.Enable, clients.Shadowrocket.SingleFile)
+	add("Quantumult X", "quantumultx", ".list", clients.QuantumultX.Enable, clients.QuantumultX.SingleFile)
 	if len(links) == 0 {
 		return "-"
 	}
