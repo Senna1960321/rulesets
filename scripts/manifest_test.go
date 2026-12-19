@@ -21,6 +21,14 @@ func TestManifestRequiresCompleteMetadata(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, tool, script string }{
 		{"valid", "", ""},
+		{"blank verification", ".build/verification.json", "  "},
+		{"missing verification", ".build/verification.json", "{}"},
+		{"unsuccessful verification", ".build/verification.json", `{"status":"failed","ruleset_count":1,"rulesets":{"a":{}}}`},
+		{"different input count", ".build/sources.json", `{"ruleset_count":2}`},
+		{"empty sources", ".build/sources.json", " "},
+		{"duplicate sources", ".build/sources.json", `{"ruleset_count":1} {"ruleset_count":1}`},
+		{"truncated verification", ".build/verification.json", `{"status":"passed","ruleset_count":1,"rulesets":{}}`},
+		{"interrupted manifest", "publish/.manifest.Abcd12", "partial"},
 		{"checksum failure", "sha256sum", "exit 7"},
 		{"checksum failure after output", "sha256sum", "printf '%064d\\n' 0; exit 7"},
 		{"bad checksum", "sha256sum", "echo broken"},
@@ -45,7 +53,7 @@ func TestManifestRequiresCompleteMetadata(t *testing.T) {
 			put("scripts/generate-manifest.sh", string(script))
 			put("publish/manifest.json", "previous")
 			put("publish/a file.txt", "abc")
-			put(".build/verification.json", `{"status":"passed"}`)
+			put(".build/verification.json", `{"status":"passed","ruleset_count":1,"rulesets":{"a":{}}}`)
 			put(".build/sources.json", `{"ruleset_count":1}`)
 			tools := map[string]string{
 				"git":       "printf '%040d\\n' 1",
@@ -53,7 +61,9 @@ func TestManifestRequiresCompleteMetadata(t *testing.T) {
 				"mihomo":    "echo 'Mihomo Meta v1.19.31 darwin arm64'",
 				"sha256sum": "printf '%064d\\n' 0",
 			}
-			if tc.tool != "" {
+			if strings.Contains(tc.tool, "/") {
+				put(tc.tool, tc.script)
+			} else if tc.tool != "" {
 				tools[tc.tool] = tc.script
 			}
 			for name, body := range tools {

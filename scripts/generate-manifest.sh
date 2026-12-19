@@ -24,6 +24,10 @@ files_tsv="${repo_root}/.build/manifest-files.tsv"
 {
   find "${publish_dir}" -type f ! -name manifest.json -print | LC_ALL=C sort | while IFS= read -r file; do
     relative_path="${file#"${publish_dir}/"}"
+    if [[ "${relative_path}" == .manifest.?????? ]]; then
+      printf 'Unexpected unfinished manifest: %s\n' "${relative_path}" >&2
+      exit 1
+    fi
     # Capture each command status. A successful printf would mask an
     # error in any of its argument substitutions, even with errexit.
     digest="$(hash_file "${file}")"
@@ -58,7 +62,16 @@ jq -n \
   --arg builder_repository "${builder_repository}" \
   --arg sing_box_version "${sing_box_version}" \
   --arg mihomo_version "${mihomo_version}" \
-  '{
+  '
+  if ($sources | length) != 1 or ($verification | length) != 1
+      or $verification[0].status != "passed"
+      or ($verification[0].rulesets | type) != "object"
+      or $verification[0].ruleset_count != ($verification[0].rulesets | length)
+      or $verification[0].ruleset_count != $sources[0].ruleset_count
+      or $sources[0].ruleset_count <= 0
+  then error("Missing or inconsistent verification metadata")
+  else . end |
+  {
     schema: 1,
     builder_commit: $builder_commit,
     builder: {
