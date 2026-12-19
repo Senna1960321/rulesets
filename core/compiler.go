@@ -35,6 +35,33 @@ func CompileAll(cfg *Config) error {
 		return fmt.Errorf("已启用 MRS 输出，但未检测到 mihomo")
 	}
 
+	// Validate the full input set before any worker can write output. After
+	// launching the first worker, every path must wait for the batch.
+	var srsFiles, domFiles, ipFiles []string
+	var err error
+	if hasSingbox {
+		srsFiles, err = filepath.Glob("process" + "/srs_*.json")
+		if err != nil {
+			return fmt.Errorf("查找 SRS 输入: %w", err)
+		}
+		if len(srsFiles) == 0 {
+			return fmt.Errorf("已启用 SRS 输出，但没有生成 SRS 输入")
+		}
+	}
+	if hasMihomo {
+		domFiles, err = filepath.Glob("process" + "/*_mihomo_domain.txt")
+		if err != nil {
+			return fmt.Errorf("查找 MRS 域名输入: %w", err)
+		}
+		ipFiles, err = filepath.Glob("process" + "/*_mihomo_ip.txt")
+		if err != nil {
+			return fmt.Errorf("查找 MRS IP 输入: %w", err)
+		}
+		if len(domFiles)+len(ipFiles) == 0 {
+			return fmt.Errorf("已启用 MRS 输出，但没有生成 MRS 输入")
+		}
+	}
+
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
 	var compileErrors []error
@@ -46,15 +73,7 @@ func CompileAll(cfg *Config) error {
 	}
 
 	if hasSingbox {
-		files, err := filepath.Glob("process" + "/srs_*.json")
-		if err != nil {
-			return fmt.Errorf("查找 SRS 输入: %w", err)
-		}
-		if len(files) == 0 {
-			return fmt.Errorf("已启用 SRS 输出，但没有生成 SRS 输入")
-		}
-
-		for _, file := range files {
+		for _, file := range srsFiles {
 			wg.Add(1)
 
 			go func(f string) {
@@ -86,10 +105,6 @@ func CompileAll(cfg *Config) error {
 	}
 
 	if hasMihomo {
-		domFiles, err := filepath.Glob("process" + "/*_mihomo_domain.txt")
-		if err != nil {
-			return fmt.Errorf("查找 MRS 域名输入: %w", err)
-		}
 		for _, file := range domFiles {
 			wg.Add(1)
 
@@ -111,13 +126,6 @@ func CompileAll(cfg *Config) error {
 			}(file)
 		}
 
-		ipFiles, err := filepath.Glob("process" + "/*_mihomo_ip.txt")
-		if err != nil {
-			return fmt.Errorf("查找 MRS IP 输入: %w", err)
-		}
-		if len(domFiles)+len(ipFiles) == 0 {
-			return fmt.Errorf("已启用 MRS 输出，但没有生成 MRS 输入")
-		}
 		for _, file := range ipFiles {
 			wg.Add(1)
 
