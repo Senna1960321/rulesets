@@ -24,24 +24,40 @@ files_tsv="${repo_root}/.build/manifest-files.tsv"
 {
   find "${publish_dir}" -type f ! -name manifest.json -print | LC_ALL=C sort | while IFS= read -r file; do
     relative_path="${file#"${publish_dir}/"}"
-    printf '%s\t%s\t%s\n' \
-      "${relative_path}" \
-      "$(hash_file "${file}")" \
-      "$(wc -c < "${file}" | tr -d ' ')"
+    # Capture each command status. A successful printf would mask an
+    # error in any of its argument substitutions, even with errexit.
+    digest="$(hash_file "${file}")"
+    size="$(wc -c < "${file}" | tr -d ' ')"
+    if [[ ! "${digest}" =~ ^[0-9a-f]{64}$ || ! "${size}" =~ ^[0-9]+$ ]]; then
+      printf 'Invalid metadata for %s\n' "${relative_path}" >&2
+      exit 1
+    fi
+    printf '%s\t%s\t%s\n' "${relative_path}" "${digest}" "${size}"
   done
 } > "${files_tsv}"
 files_json_file="${repo_root}/.build/manifest-files.json"
 jq -Rn '[inputs | split("\t") | {path: .[0], sha256: .[1], size: (.[2] | tonumber)}]' \
   < "${files_tsv}" > "${files_json_file}"
 
+builder_commit="$(git -C "${repo_root}" rev-parse HEAD)"
+sing_box_version="$(sing-box version | sed -n '1s/^sing-box version //p')"
+mihomo_version="$(mihomo -v | sed -n '1s/^Mihomo Meta v\([^ ]*\).*/\1/p')"
+if [[ -z "${builder_commit}" || -z "${sing_box_version}" || -z "${mihomo_version}" ]]; then
+  printf 'Incomplete builder revision or tool versions\n' >&2
+  exit 1
+fi
+
+# Do not truncate a previous release manifest if JSON assembly fails.
+pending="$(mktemp "${publish_dir}/.manifest.XXXXXX")"
+trap 'rm -f "${pending}"' EXIT
 jq -n \
   --slurpfile sources "${sources_file}" \
   --slurpfile verification "${verification_file}" \
   --slurpfile files "${files_json_file}" \
-  --arg builder_commit "$(git -C "${repo_root}" rev-parse HEAD)" \
+  --arg builder_commit "${builder_commit}" \
   --arg builder_repository "${builder_repository}" \
-  --arg sing_box_version "$(sing-box version | sed -n '1s/^sing-box version //p')" \
-  --arg mihomo_version "$(mihomo -v | sed -n '1s/^Mihomo Meta v\([^ ]*\).*/\1/p')" \
+  --arg sing_box_version "${sing_box_version}" \
+  --arg mihomo_version "${mihomo_version}" \
   '{
     schema: 1,
     builder_commit: $builder_commit,
@@ -54,4 +70,6 @@ jq -n \
     sources: $sources[0],
     verification: $verification[0],
     files: $files[0]
-  }' > "${publish_dir}/manifest.json"
+  }' > "${pending}"
+chmod 644 "${pending}"
+mv -f "${pending}" "${publish_dir}/manifest.json"
